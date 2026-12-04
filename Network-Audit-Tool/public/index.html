@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wi-Fi Audit & Sniffer Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 1.2rem; font-weight: 600; }
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .stat-pill {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+    .stat-pill strong { color: var(--accent); }
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      margin-right: 6px;
+    }
+    .live-dot.connected { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 16px;
+      height: calc(100vh - 95px);
+    }
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; height: auto; }
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-header h2 { font-size: 0.95rem; font-weight: 600; }
+    .controls { display: flex; gap: 6px; }
+    button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 5px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    button.active, button:hover { border-color: var(--accent); color: var(--accent); }
+
+    .scroll-area { overflow-y: auto; flex: 1; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td {
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #162032;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+    .badge-active { background: rgba(56, 189, 248, 0.15); color: var(--accent); }
+    .badge-passive { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+    .badge-open { background: rgba(245, 158, 11, 0.2); color: var(--amber); }
+
+    .stream-item {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.83rem;
+      animation: fadeIn 0.25s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; } }
+    .stream-meta {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 0.75rem;
+      margin-bottom: 4px;
+    }
+    .probe-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .probe-tag {
+      background: rgba(34, 197, 94, 0.15);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.3);
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+    }
+    .empty { padding: 24px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Network Audit & Passive Sniffer</h1>
+    <div class="stats">
+      <div class="stat-pill"><span id="liveDot" class="live-dot"></span><span id="liveText">Connecting...</span></div>
+      <div class="stat-pill">Scan #<strong id="scanId">-</strong></div>
+      <div class="stat-pill">APs: <strong id="apCount">0</strong></div>
+      <div class="stat-pill">Stream Events: <strong id="streamCount">0</strong></div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Left Panel: Combined Active + Passive Access Points -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Detected Access Points</h2>
+        <div class="controls">
+          <button class="active" data-filter="ALL" onclick="setFilter('ALL', this)">All</button>
+          <button data-filter="ACTIVE" onclick="setFilter('ACTIVE', this)">Pico Active</button>
+          <button data-filter="PASSIVE" onclick="setFilter('PASSIVE', this)">ESP32 Passive</button>
+        </div>
+      </div>
+      <div class="scroll-area">
+        <table>
+          <thead>
+            <tr>
+              <th>SSID</th>
+              <th>BSSID / MAC</th>
+              <th>Ch</th>
+              <th>RSSI</th>
+              <th>Security</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="apTableBody">
+            <tr><td colspan="6" class="empty">Waiting for scan data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Right Panel: Live Sniffer Feed -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Live Sniffer Stream (ESP32)</h2>
+        <div class="controls">
+          <button id="pauseBtn" onclick="togglePause()">Pause</button>
+          <button onclick="clearStream()">Clear</button>
+        </div>
+      </div>
+      <div id="streamFeed" class="scroll-area">
+        <div class="empty">Listening for probe requests and beacons...</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let currentAps = [];
+    let apFilter = "ALL";
+    let paused = false;
+    let totalStreamItems = 0;
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function setFilter(filter, btn) {
+      apFilter = filter;
+      document.querySelectorAll("[data-filter]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderApTable();
+    }
+
+    function togglePause() {
+      paused = !paused;
+      document.getElementById("pauseBtn").textContent = paused ? "Resume" : "Pause";
+    }
+
+    function clearStream() {
+      totalStreamItems = 0;
+      document.getElementById("streamCount").textContent = "0";
+      document.getElementById("streamFeed").innerHTML = '<div class="empty">Stream cleared. Waiting for next packet...</div>';
+    }
+
+    function updateApData(networks = [], passiveAps = []) {
+      const combined = [];
+
+      for (const ap of networks) {
+        combined.push({
+          ssid: ap.ssid || "<Hidden Network>",
+          mac: ap.mac || "",
+          channel: ap.channel ?? "-",
+          rssi: ap.rssi ?? -100,
+          security: ap.security || "UNKNOWN",
+          source: "ACTIVE",
+        });
+      }
+
+      for (const ap of passiveAps) {
+        combined.push({
+          ssid: ap.ssid || "<Hidden Network>",
+          mac: ap.mac || "",
+          channel: ap.channel ?? "-",
+          rssi: ap.rssi ?? -100,
+          security: "SNIFFED",
+          source: "PASSIVE",
+        });
+      }
+
+      combined.sort((a, b) => b.rssi - a.rssi);
+      currentAps = combined;
+      document.getElementById("apCount").textContent = combined.length;
+      renderApTable();
+    }
+
+    function renderApTable() {
+      const tbody = document.getElementById("apTableBody");
+      const filtered = currentAps.filter((ap) => apFilter === "ALL" || ap.source === apFilter);
+
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">No access points in this view.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map((ap) => {
+          const secBadge =
+            ap.security === "OPEN"
+              ? '<span class="badge badge-open">OPEN</span>'
+              : escapeHtml(ap.security);
+          const srcBadge =
+            ap.source === "ACTIVE"
+              ? '<span class="badge badge-active">ACTIVE</span>'
+              : '<span class="badge badge-passive">PASSIVE</span>';
+
+          return `
+            <tr>
+              <td><strong>${escapeHtml(ap.ssid)}</strong></td>
+              <td class="mono">${escapeHtml(ap.mac)}</td>
+              <td>${escapeHtml(ap.channel)}</td>
+              <td>${escapeHtml(ap.rssi)} dBm</td>
+              <td>${secBadge}</td>
+              <td>${srcBadge}</td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    function appendStreamEntries(scanId, timestamp, clients = [], passiveAps = []) {
+      if (paused) return;
+      const feed = document.getElementById("streamFeed");
+      if (feed.querySelector(".empty")) feed.innerHTML = "";
+
+      const fragments = [];
+
+      for (const client of clients) {
+        const probes = Array.isArray(client.probed_ssids) ? client.probed_ssids : [];
+        const probeHtml = probes.length
+          ? `<div class="probe-tags">${probes.map((s) => `<span class="probe-tag">${escapeHtml(s)}</span>`).join("")}</div>`
+          : `<div style="color:var(--muted);font-size:0.75rem;margin-top:4px;">Broadcast probe (no SSID)</div>`;
+
+        fragments.push(`
+          <div class="stream-item">
+            <div class="stream-meta">
+              <span><strong>PROBE_REQ</strong> • Scan #${escapeHtml(scanId)}</span>
+              <span>${escapeHtml(timestamp)} • ${escapeHtml(client.rssi)} dBm</span>
+            </div>
+            <div class="mono">Client: ${escapeHtml(client.mac)}</div>
+            ${probeHtml}
+          </div>
+        `);
+      }
+
+      for (const ap of passiveAps) {
+        fragments.push(`
+          <div class="stream-item">
+            <div class="stream-meta">
+              <span><strong>BEACON / RESP</strong> • Scan #${escapeHtml(scanId)}</span>
+              <span>${escapeHtml(timestamp)} • Ch ${escapeHtml(ap.channel)} • ${escapeHtml(ap.rssi)} dBm</span>
+            </div>
+            <div><strong>${escapeHtml(ap.ssid)}</strong> <span class="mono" style="color:var(--muted);">(${escapeHtml(ap.mac)})</span></div>
+          </div>
+        `);
+      }
+
+      if (!fragments.length) return;
+
+      totalStreamItems += fragments.length;
+      document.getElementById("streamCount").textContent = totalStreamItems;
+      feed.insertAdjacentHTML("afterbegin", fragments.join(""));
+
+      // Keep DOM capped at 150 items
+      while (feed.children.length > 150) {
+        feed.removeChild(feed.lastElementChild);
+      }
+    }
+
+    // Load latest saved scan from SQLite on initial page open
+    fetch("/api/latest")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.scan) {
+          document.getElementById("scanId").textContent = data.scan.scan_id;
+          updateApData(data.networks, data.esp32_sniffed_aps);
+          appendStreamEntries(
+            data.scan.scan_id,
+            data.scan.created_at,
+            data.recent_clients.slice().reverse(),
+            []
+          );
+        }
+      });
+
+    // Subscribe to real-time updates
+    const evtSource = new EventSource("/api/stream");
+    evtSource.onopen = () => {
+      document.getElementById("liveDot").classList.add("connected");
+      document.getElementById("liveText").textContent = "Live Stream";
+    };
+    evtSource.onerror = () => {
+      document.getElementById("liveDot").classList.remove("connected");
+      document.getElementById("liveText").textContent = "Reconnecting...";
+    };
+    evtSource.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      document.getElementById("scanId").textContent = data.scan_id;
+      updateApData(data.networks, data.esp32_sniffed_aps);
+      appendStreamEntries(data.scan_id, data.timestamp, data.sniffed_clients, data.esp32_sniffed_aps);
+    };
+  </script>
+</body>
+</html>
