@@ -395,6 +395,10 @@ Database access from the Node.js side is handled by `database.js`.
 
 
 
+https://github.com/user-attachments/assets/7b65bb81-15be-434c-b6ce-8a53a63f7477
+
+
+
 ---
 
 ## Previous Versions
